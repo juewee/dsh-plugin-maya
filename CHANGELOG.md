@@ -4,6 +4,41 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.4.0] - 2026-11-04
+
+### Added
+
+- **`scripts/growth_curve_tool.py`** — diagnose and reshape mass-produced growth
+  animation (crystal clusters, plants, scales, debris). A cluster whose parts are
+  all keyed `scale 0 -> final` on two frames reads as a bamboo shoot inflating;
+  the module measures that fingerprint and rewrites the curves:
+  - `collect_roots(*roots)` — every transform under the roots that carries scale keys.
+  - `diagnose(nodes, frames)` — read-only per-node symptoms and a summary:
+    `two_key_linear`, `uniform_scale` (final axes within 2% = whole-object
+    scaling), `born_before_range` / `born_late` (growth happens off-screen or in
+    the last few frames), `rotation_last_frame_only` (the part snaps to its final
+    orientation at the end). Also records `axis_spans` so the real length axis can
+    be identified instead of assuming Y.
+  - `rebuild(nodes, frames, apply=False)` — width axes land before the length
+    axis, the length axis gets a birth pop and a fast-then-slow rate, births are
+    remapped into `[start+6, end-30]`, and last-frame-only rotations are fixed at
+    birth. Dry run by default, one undo chunk, last-frame pose verified unchanged
+    (`mismatched` is returned when it is not).
+  - `restore(nodes, frames, apply=False)` — back to the naive `[birth, last] linear` form.
+- **`skills/maya-growth-animation`** — the method: what each symptom means, what
+  each curve anchor does visually, and the measure-then-verify rules.
+- **`test/growth_curve_tool_test.py`** — real `mayapy` end-to-end test on a synthetic
+  cluster: symptom detection, dry run leaving keys alone, final pose untouched,
+  birth pop present, width landing before length, monotonic curves, single-undo,
+  restore, and empty input.
+
+### Notes
+
+Verified on the real S40B crystal-tree scene (36 parts, 108 scale channels):
+35/36 nodes were two-key linear, 6 were born before the shot start, 4 were born in
+the last 15% and 23 had last-frame-only rotations. `rebuild` reproduced the
+hand-tuned curve shape and left the final pose at 0 differences.
+
 ## [0.3.0] - 2026-10-28
 
 ### Added

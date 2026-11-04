@@ -25,12 +25,14 @@ socket 脚本变成一个带帧协议的 command port 客户端。
 | `maya_standalone` | 用 `mayapy.exe` 无界面跑脚本，回传 stdout/stderr/退出码 |
 | `maya_session` | 常驻无界面 Maya：跨多次调用保持状态，可打开场景、遍历大纲、修改并保存 |
 
-另外附带 2 个技能，**不需要安装插件**就能进入 DSH 技能目录：
+另外附带 4 个技能，**不需要安装插件**就能进入 DSH 技能目录：
 
 | 技能 | 内容 |
 |---|---|
 | `maya-script-dev` | 工作流：什么时候用哪个工具、版本差异、命令端口配置、standalone 的坑、脚本风格 |
 | `maya-script-templates` | 10 类可直接复制的模式（建模/变换、场景查询、多边形、关键帧、文件 IO、自定义属性、材质、变形器、UI、批处理） |
+| `maya-anim-curve-diagnostics` | 逐通道量化回弹 / 过冲 / 抖动，再重塑成 5 个关键帧的指数缓动 |
+| `maya-growth-animation` | 诊断生长动画为什么像竹笋 / 整块放大，再改写成带出生爆点的轴向生长 |
 
 ## 安装
 

@@ -34,6 +34,7 @@ plugin installation:
 | `maya-script-dev` | the workflow: which tool when, version differences, command-port setup, standalone pitfalls, script style |
 | `maya-script-templates` | ten copy-ready patterns (create/transform, queries, modeling, keyframes, file I/O, attributes, shading, deformers, UI, batch) |
 | `maya-anim-curve-diagnostics` | measure bounce / overshoot / jerk per animation channel, then reshape it into a five-key exponential ease |
+| `maya-growth-animation` | diagnose why a growth animation reads as bamboo / whole-object scaling, then rebuild it as axis growth with a birth pop |
 
 ## Animation curve tool
 
@@ -56,6 +57,30 @@ act.fit_exp("Camera_Global.rotateZ", 101, 151, 206, apply=True)
 an exact five-key ease with analytic tangent handles. Measured on a real camera
 channel: `max_jerk` 0.0386 → 0.0165, monotonic, no overshoot, fully editable.
 Every mutating helper defaults to a dry run and is undoable as one chunk.
+
+## Growth curve tool
+
+`scripts/growth_curve_tool.py` handles the other common batch curve problem: a
+growth animation built from many small parts (crystal cluster, plant, scales) whose
+parts are all keyed `scale 0 -> final` on two frames. That reads as a bamboo shoot
+telescoping out of the ground. Same interface: Script Editor, `maya_cmd`, or `mayapy`.
+
+```python
+import sys; sys.path.insert(0, r"<plugin>/scripts")
+import growth_curve_tool as gct
+
+nodes = gct.collect_roots("group", "group1")
+gct.diagnose(nodes, frames=(101, 240))                     # read-only symptom report
+gct.rebuild(nodes, frames=(101, 240))                      # dry run: print the plan
+gct.rebuild(nodes, frames=(101, 240), apply=True)          # axis growth, one undo chunk
+gct.restore(nodes, frames=(101, 240), apply=True)          # back to the naive linear form
+```
+
+`rebuild` measures the symptoms (`two_key_linear`, `uniform_scale`,
+births outside the shot, last-frame-only rotations) and rewrites: width lands
+before length, the length axis gets a birth pop and a fast-then-slow rate, births
+are spread across the shot, and orientations are fixed at birth. The last frame's
+pose is verified unchanged; it returns `mismatched` if any node moved.
 
 ## Install
 
