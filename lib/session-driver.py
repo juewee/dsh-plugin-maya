@@ -4,7 +4,7 @@ Started once by lib/session.js as `mayapy.exe session-driver.py <token>`. It rea
 one JSON request per line from stdin, executes the request's Python source in a
 persistent namespace, and answers with one sentinel-framed JSON line on stdout:
 
-    __DSH_SESSION_<token>__{"ok": true, "stdout": "...", ...}__END__
+    __DSH_SESSION_<token>__{"ok": true, "stdout": "...", ...}__END__<token>
 
 The sentinel lets the client separate protocol messages from anything the user's
 code writes straight to file descriptor 1, so the protocol survives a stray
@@ -31,7 +31,7 @@ _real_stderr = sys.stderr
 
 
 def _emit(payload):
-    _real_stdout.write("__DSH_SESSION_%s__%s__END__\n" % (TOKEN, json.dumps(payload)))
+    _real_stdout.write("__DSH_SESSION_%s__%s__END__%s\n" % (TOKEN, json.dumps(payload), TOKEN))
     _real_stdout.flush()
 
 

@@ -15,5 +15,7 @@ jobs:
           node-version: '22'
       - name: Install test-only dependencies
         run: npm install
+      - name: Check viewport restoration
+        run: python3 test/viewport.py
       - name: Run integration tests
         run: npm test

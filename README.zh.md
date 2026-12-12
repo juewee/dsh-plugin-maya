@@ -1,5 +1,7 @@
 # dsh-plugin-maya
 
+[MCP 接入与命令行指南](docs/mcp.md) · 运行 `node scripts/maya-mcp.mjs` 启动 stdio 服务。DSH 与 MCP 共用新增的场景摘要、物体检查、动画统计、循环检测、快照、截图和 PNG 序列预览。
+
 [![ci](https://github.com/juewee/dsh-plugin-maya/actions/workflows/ci.yml/badge.svg)](https://github.com/juewee/dsh-plugin-maya/actions/workflows/ci.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 

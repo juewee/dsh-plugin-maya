@@ -24,7 +24,8 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node test/smoke.mjs",
+    "test": "node test/mcp.mjs && node test/smoke.mjs",
+    "mcp": "node scripts/maya-mcp.mjs",
     "sync-docs": "node scripts/sync-docs.mjs",
     "install-skills": "node scripts/install-skills.mjs",
     "enable": "node scripts/enable.mjs",

@@ -120,7 +120,7 @@ async function main() {
     debugLogPath: join(PLUGIN_ROOT, 'test', 'load.log'),
   });
   const names = ctx.tools.schemas().map((schema) => schema.name).filter((name) => name.startsWith('maya_'));
-  check('seven maya tools registered', names.length === 7, names.join(', '));
+  check('fourteen maya tools registered', names.length === 14, names.join(', '));
 
   section('maya_status');
   const status = await callTool(ctx, 'maya_status', { probe: true });
@@ -259,6 +259,21 @@ async function main() {
 
     const status = await callTool(ctx, 'maya_status', { probe: false });
     check('maya_status reports the running session', /maya session: running \(pid \d+/.test(textOf(status)), textOf(status).split('\n').slice(-1)[0]);
+
+    const summary = JSON.parse(textOf(await callTool(ctx, 'maya_scene_summary', {})));
+    check('summary sees the current session', summary.roots.includes('rig'));
+    const inspected = JSON.parse(textOf(await callTool(ctx, 'maya_inspect', { node: 'body' })));
+    check('inspect reads cube topology', inspected.vertices === 8 && inspected.faces === 6);
+    await callTool(ctx, 'maya_session', {
+      code: 'for t,v in [(1,0),(5,4),(9,0)]: cmds.setKeyframe("head.tx",t=t,v=v,itt="linear",ott="linear")',
+    });
+    const range = { channels: ['head.tx'], start: 1, end: 9 };
+    const [loop] = JSON.parse(textOf(await callTool(ctx, 'maya_check_loop', range)));
+    check('distinguishes matching values from mismatched velocities', loop.closed && !loop.smooth);
+    const [motion] = JSON.parse(textOf(await callTool(ctx, 'maya_animation_summary', range)));
+    check('reports animation range', motion.high === 4 && motion.keys === 3);
+    const large = await callTool(ctx, 'maya_session', { code: 'print("__END__" + "a"*300000 + "done")' });
+    check('large messages retain framing', textOf(large).includes('done'));
 
     const stopped = await callTool(ctx, 'maya_session', { action: 'stop' });
     check('session stops cleanly', textOf(stopped).includes('stopped'), textOf(stopped).split('\n')[0]);
