@@ -65,7 +65,7 @@ def main():
         "scene": _scene_state(),
     })
 
-    namespace = {"__name__": "__dsh_maya_session__", "__doc__": None}
+    namespace = {"__name__": "__dsh_maya_session__", "__doc__": None, "cmds": cmds}
 
     for line in sys.stdin:
         line = line.strip()

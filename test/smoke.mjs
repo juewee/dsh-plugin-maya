@@ -214,6 +214,17 @@ async function main() {
     const second = await callTool(ctx, 'maya_session', { action: 'run', code: 'print("counter:", counter + 1)', timeoutMs: 60000 });
     check('namespace persists between calls', textOf(second).includes('counter: 42'));
 
+    const preimport = await callTool(ctx, 'maya_session', {
+      action: 'run',
+      code: 'print("cmds preimported:", "cmds" in globals())\nprint("cmds usable:", cmds.about(version=True))',
+      timeoutMs: 60000,
+    });
+    check(
+      'cmds is already imported in the session namespace',
+      textOf(preimport).includes('cmds preimported: True') && /cmds usable: \d/.test(textOf(preimport)),
+      textOf(preimport).split('\n').find((line) => line.startsWith('cmds preimported')) ?? '',
+    );
+
     const build = await callTool(ctx, 'maya_session', {
       action: 'run',
       code: [
