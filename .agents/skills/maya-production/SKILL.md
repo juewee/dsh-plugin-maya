@@ -1,60 +1,29 @@
 ---
 name: maya-production
-description: "Plan, write, inspect, debug, and verify Autodesk Maya Python workflows using maya.cmds. Invoke for Maya scene automation, modeling, rigging, animation, rendering setup, batch processing, or when reviewing Maya scripts/scenes."
+description: Inspect, script, edit, and verify Autodesk Maya production scenes. Use for maya.cmds automation, modeling and rigging, animation and shot handoffs, selected geometry or FBX export, and viewport rendering or multi-shot delivery.
 ---
 
-# Maya Production Workflow
+# Maya Production
 
-Create Maya scripts that are grounded in the target Maya version, safe to run, and easy to verify. Treat documentation, execution, and scene changes as separate steps.
+Use Maya's evaluated scene state to decide what to edit and whether the result is correct.
 
 ## Choose the execution environment
 
-1. Inspect available Maya integrations and target version first. If `maya_status` exists, call it once.
-2. For command names, flags, return values, or unfamiliar APIs, search the version-matched Autodesk command docs before coding. Prefer exact command lookup, then retrieve the full entry and official example. Do not dump large documentation JSON into context.
-3. Use a headless `mayapy` run for repeatable checks in a clean scene. Use a persistent headless Maya session for multi-step work on one scene. Use the user's live Maya only when the task depends on their open scene or GUI state.
-4. If those tools are unavailable, deliver a self-contained script and clearly label it unverified. Never imply code ran when it did not.
+- Discover the available Maya tools and the version that can open the scene. Use `maya_status` if available. For unfamiliar commands or flags, look up the exact Autodesk command in matching-version docs and read its relevant example.
+- Use `mayapy` and `maya.standalone` for saved scenes, batch work, and clean round-trips. Reuse one headless session when successive operations depend on a loaded scene. Use live Maya for unsaved edits, viewport state, or steps that require the GUI. Keep live probes short because a client timeout can leave Maya executing them.
+- Initialize and uninitialize standalone once per process. Load required plug-ins explicitly and confirm that needed references resolve. If Maya is unavailable, distinguish script or file inspection from execution and runtime validation.
 
-## Safe workflow
+## Inspect, edit, verify
 
-1. Clarify the intended output from the available context: target objects, Maya version, frame range, units, output path, and whether edits should be saved. Ask only for details that materially change the result.
-2. Inspect before editing: list candidate nodes, types, hierarchy, relevant attributes, key ranges, and current values. Use exact names or explicit selection; do not silently act on an ambiguous selection.
-3. Make the smallest reversible change. Prefer a dry-run/plan mode, one undo chunk, stable explicit names, and idempotent behavior. Never delete, overwrite, rename broadly, change render settings, or save over a user's scene without explicit task authorization.
-4. Verify by querying the resulting scene state, not merely by observing that the script returned. Check counts, names, attributes, key times, and important invariants. For animation, inspect the full requested range and preserve the authored final pose unless asked otherwise.
-5. Report what changed, what was verified, the target version/environment, and any unverified assumptions. Give the exact run instructions or saved artifact path.
+1. Confirm the intended scene version, frame range and units, output, and approved parts of the shot. Read playback and delivery ranges separately when a cut uses a different frame. Resolve long DAG paths, reference namespaces, and evaluated attributes before editing.
+2. Prefer a new version when changing a user's saved scene, and recheck the source before publishing if the user may be editing in parallel. Use a single undo chunk with `try/finally` for live edits. Inspect incoming connections before changing a channel. Preserve unrelated animation, reference edits, and settings.
+3. Reopen saved results for consequential scene edits. Verify the requested behavior at representative, boundary, and edited frames. Check objects, paths, key times, and relevant world-space results. For selective changes, sample untouched animation or compare the relevant curves, camera and reference paths against the input.
+4. Report the saved version and exactly what was checked. Give users an inspection frame or range when it helps them review the change.
 
-## Script conventions
+## Workflows
 
-- Start with `import maya.cmds as cmds`; import `maya.mel` only when needed.
-- Use explicit node names and capture created nodes from command return values. Do not rely on Maya's auto-numbered names.
-- Handle empty query results (`cmds.ls`, `listRelatives`, connections) with `or []`; check `objExists` before operating on optional nodes.
-- Keep scene edits inside `cmds.undoInfo(openChunk=True, chunkName="...")` / `closeChunk=True` with `try/finally`.
-- Separate discovery from mutation. Emit concise, machine-readable verification output such as `RESULT nodes=...`.
-- Avoid GUI-only commands in headless runs. Initialize/uninitialize `maya.standalone` once per process; load required plugins explicitly.
-- For file writes, use an explicit path and format, check whether the destination exists, and never overwrite implicitly.
+- For pose matching, curve revisions, or continuity across shots, read [Shot handoffs](references/shot-handoffs.md).
+- For FBX, hardware/viewport rendering, or assembling shot videos, read [Export and delivery](references/export-and-delivery.md) and use the relevant section.
+- For modeling and rigging, confirm transform versus shape, object versus world space, pivots, history, and intermediate shapes. Choose a growth axis from the geometry and its parent space. Verify rig or deformer connections through the scene's normal evaluation path.
 
-## Animation and scene-specific checks
-
-- Read keyframe values from the curve or requested frame, not from the current playhead attribute.
-- Check tangent types, monotonicity, frame bounds, and final-frame values when reshaping animation.
-- For growth along an object, inspect world-space mesh bounds to determine its long axis; do not assume Y. Check that width and length behavior supports the intended visual read.
-- For transforms and geometry, verify world/local space assumptions, parent transforms, pivot, units, and history where relevant.
-- For batch edits, report both matched and skipped nodes with reasons; avoid wildcard mutation unless the target set was previewed.
-
-## Verification template
-
-For headless scripts, assert observable results and print a compact summary:
-
-```python
-import maya.standalone
-maya.standalone.initialize(name="python")
-try:
-    import maya.cmds as cmds
-    # Build or inspect the scene here.
-    result = cmds.ls(type="transform") or []
-    assert result, "Expected at least one transform"
-    print("RESULT transforms={}".format(len(result)))
-finally:
-    maya.standalone.uninitialize()
-```
-
-If a Maya tool exposes a timeout, keep live-scene probes short: a client timeout may not cancel code already running on Maya's main thread.
+In scripts, use explicit target paths and returned names, handle empty Maya queries, and emit concise, inspectable results. Treat the set of objects discovered in a scene as input to the change, especially for anything that could modify a reference or many nodes.
