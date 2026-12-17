@@ -19,7 +19,7 @@ assert.equal(result.status, 0, result.stderr);
 const replies = result.stdout.trim().split('\n').map(s => JSON.parse(s));
 assert.deepEqual(replies.map(r => r.id), [0, 2, 3, 4, 5, 6]);
 assert.equal(replies[0].result.protocolVersion, '2025-06-18');
-assert.equal(replies[1].result.tools.length, 14);
+assert.equal(replies[1].result.tools.length, 16);
 assert.equal(replies[2].result.isError, false);
 assert.match(replies[2].result.content[0].text, /polyCube/);
 assert.equal(replies[3].result.isError, true);

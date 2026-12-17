@@ -40,3 +40,34 @@ node scripts/maya-mcp.mjs maya_doc_search '{"query":"blendShape","limit":3}'
 ```
 
 单次命令结束就关闭会话。需要连续编辑时，请使用常驻 MCP 进程。
+
+## 多角色绑定与关键帧检查
+
+在目标 GUI 或常驻会话里打开场景，先调用 `maya_rig_scan`。默认读取 session，GUI 传 `"target":"gui"`。以下各行分别是单次调用的参数。请把示例组名替换成第一步返回的 id。
+
+```json
+{}
+{"group":"|actor:rig@actor","op":"find","name":"arm"}
+{"group":"|actor:rig@actor","op":"detail","name":"arm_CTRL"}
+{"group":"|actor:rig@actor","op":"audit","save":true}
+```
+
+- 默认按 DAG 根和命名空间分组。角色、道具和摄像机都可能入选。无命名空间的多个角色可传 `roots` 指定各自的绝对 DAG 路径，也可用 `sets` 限制控制器集合。两者都接收字符串数组，后续请求须保留相同范围。单组可省略 group。
+- list 和 find 每页 8 条，start 从 0 开始。detail 需要唯一名称，重名时用完整路径。候选来自集合、曲线、名称和已有键，可能包含辅助节点或遗漏自定义控制器。hint 仅为名称推断。layout 标记相对路径与属性布局，无法保证驱动行为相同。
+- audit 统计带键通道，offGrid 表示时间表偏离最常见时间表的通道数。unkeyed 为完全无键的候选数。适用于直接时间键，无法证明全属性打键、未烘焙或无表达式。save 会把完整候选清单和本次摘要写入临时 JSON。
+
+### 独立进程试控
+
+`maya_rig_probe` 读取已保存、可信的 .ma 或 .mb 文件。推荐使用未打键的绑定源文件。仅使用独立 mayapy，禁用场景脚本节点，不保存 Maya 文件。未保存修改不会被读取。参数示例为
+
+```json
+{"scene":"D:/shots/actor.mb","plugs":["arm_CTRL.rotateZ","spine_CTRL.translateX"],"frame":1}
+```
+
+默认在第 1 帧试控。可用相同的 group、roots、sets 限定范围。省略 plugs 时自动为有集合依据或形状和名称同时匹配的节点各选一个轴。limit 默认 6，上限 32。指定 plugs 时使用完整属性名。可通过 markers 指定观测的骨骼或控制器，默认观测组内骨骼。仅在命名空间下有一个候选组且未手动限定范围时，才将同命名空间的其他根骨骼纳入观测。
+
+试控会跳过锁定、有输入或受限的轴，只尝试平移或旋转。每次改动后复原并检查世界矩阵。sample 最多显示六条记录，每条依次为通道、状态、变化的观测点数量和两个代表性节点。辅助骨骼也计入统计。无观测变化可能与 IK/FK 状态或观测点选择有关。最终变形需另行确认。
+
+同一服务进程最多缓存 32 份试控结果。重复请求校验场景、引用的内容哈希和报告是否存在。插件、外部缓存或其他依赖变化时传 `refresh:true`。完整观测保存在 reportPath，含项目路径与节点名，请自行按项目管理和清理。主进程重启后不再使用旧缓存。
+
+本地可运行 `mayapy test/rigs.py` 检查重名节点、命名空间、试控恢复和已打键通道保护。
