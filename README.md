@@ -26,9 +26,9 @@ English | [中文](README.zh.md)
 | `maya_doc_search` | ranked search over ~1500 commands per version, optional category filter |
 | `maya_doc_get` | full entry for up to 8 commands: description + verbatim official examples + URL |
 | `maya_doc_categories` | category → subcategory → command counts, for browsing by topic |
-| `maya_cmd` | run Python inside a **running** Maya over its command port; captured stdout + tracebacks |
+| `maya_cmd` | run Python inside a **running** Maya over its command port; script logs or typed last-expression results with `mode: "query"` |
 | `maya_standalone` | run a script headlessly with `mayapy.exe`; stdout/stderr/exit code |
-| `maya_session` | one persistent headless Maya across calls: build/open a scene, walk the Outliner, edit and save |
+| `maya_session` | one persistent headless Maya across calls: build/open a scene, walk the Outliner, edit and save; `mode: "query"` returns values |
 
 Two skills ship alongside them and are picked up by the DSH skill catalog without any
 plugin installation:
@@ -117,6 +117,17 @@ maya_doc_get ["blendShape", "setKeyframe"]   → exact flags + official examples
 maya_standalone <script>                     → does it actually run in a fresh scene?
 maya_session  <open a .ma, walk the DAG, edit, save>   → multi-step work, Maya starts once
 maya_cmd <probe>                             → is it right in the user's live scene?
+maya_cmd mode="query" <expression>           → read a value as result; no print() needed
+```
+
+`maya_cmd` defaults to script mode (captured stdout/tracebacks). For data, pass
+`mode: "query"` and end the code with a bare expression: the command port's native
+last-expression value comes back as a typed `result` (numbers, strings, lists, dicts),
+while any `print()` output stays in `stdout`. The same option exists on `maya_session`.
+
+```js
+await tools.maya_cmd({ mode: 'query', code: 'import maya.cmds as cmds\ncmds.currentTime(q=True)' });
+// { ok: true, result: 136, resultType: 'float', stdout: '', ... }
 ```
 
 Under PTC mode the same calls are `await tools.maya_doc_search({ query: 'blendShape' })`
@@ -127,10 +138,10 @@ inside `run_code`.
 ```
 dsh-plugin-maya/
 ├── lib/                     plugin runtime (zero dependencies)
-│   ├── index.js             entry: name / inject / apply + the six tools
+│   ├── index.js             entry: name / inject / apply + tool definitions
 │   ├── schema.js            defineTool equivalent + JSON Schema argument validation
 │   ├── maya-docs.js         lazy cached doc store, ranked search, category tree
-│   ├── command-port.js      sentinel-framed Maya command-port client
+│   ├── command-port.js      Maya command-port client (script sentinel + query result envelope)
 │   ├── standalone.js        mayapy runner + interpreter detection
 │   ├── session.js           persistent headless Maya client
 │   └── session-driver.py    in-process driver for that session

@@ -75,6 +75,18 @@ function textOf(result) {
 /** A fake Maya command port: decodes the payload this client sends and runs it with real Python. */
 async function startFakeMaya() {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-maya-fake-'));
+  const queryRunner = [
+    'import sys, traceback',
+    '_src = sys.stdin.read()',
+    'try:',
+    '    _value = eval(compile(_src, "<fake-maya-query>", "eval"), {"__name__": "__fake_maya__"})',
+    'except BaseException:',
+    '    sys.stdout.write(traceback.format_exc())',
+    '    sys.stdout.write("\\n\\0")',
+    '    raise SystemExit(0)',
+    'sys.stdout.write("" if _value is None else str(_value))',
+    'sys.stdout.write("\\n\\0")',
+  ].join('\n');
   const server = net.createServer((socket) => {
     let buffer = '';
     socket.on('data', async (chunk) => {
@@ -86,6 +98,21 @@ async function startFakeMaya() {
       const match = /b64decode\('([A-Za-z0-9+/=]+)'\)/.exec(statement);
       if (!match) {
         socket.end('unparsable statement\n');
+        return;
+      }
+      // Query mode is a single Python expression. Real Maya returns its value
+      // followed by NUL; the fake uses a real interpreter to do the same.
+      if (statement.includes('<dsh-maya-query>')) {
+        const qchild = spawn(PYTHON, ['-c', queryRunner], {
+          windowsHide: true,
+          env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+        });
+        let qout = '';
+        qchild.stdout.on('data', (d) => { qout += d.toString('utf8'); });
+        qchild.stderr.on('data', (d) => { qout += d.toString('utf8'); });
+        qchild.on('error', (e) => socket.end('fake maya query failed: ' + e.message + '\n'));
+        qchild.on('close', () => { socket.write(qout); socket.end(); });
+        qchild.stdin.end(statement);
         return;
       }
       const payload = Buffer.from(match[1], 'base64').toString('utf8');
@@ -170,6 +197,31 @@ async function main() {
   const stateRun = await callTool(ctx, 'maya_cmd', { code: 'x = 2 + 3\nprint("sum", x)', port: fake.port, timeoutMs: 60000 });
   check('multiline payload works', textOf(stateRun).includes('sum 5'));
 
+  const qScalar = await callTool(ctx, 'maya_cmd', { code: '6 * 7', mode: 'query', port: fake.port, timeoutMs: 60000 });
+  check('query mode returns the last expression without print', qScalar.value?.ok === true && qScalar.value?.result === 42 && qScalar.value?.resultType === 'int', textOf(qScalar).split('\n')[0]);
+  check('query-mode report starts with the query marker', textOf(qScalar).startsWith('maya_cmd ok (query)') && textOf(qScalar).includes('result (int):'));
+
+  const qMixed = await callTool(ctx, 'maya_cmd', {
+    code: 'print("one log line")\npayload = {"frame": 136, "nodes": ["a", "b"]}\npayload',
+    mode: 'query', port: fake.port, timeoutMs: 60000,
+  });
+  check('query mode keeps print logs separate from result', qMixed.value?.stdout?.includes('one log line') && JSON.stringify(qMixed.value?.result) === '{"frame":136,"nodes":["a","b"]}', textOf(qMixed).slice(0, 150));
+  check('query-mode logs are rendered under stdout', textOf(qMixed).includes('--- stdout ---') && textOf(qMixed).includes('one log line'));
+
+  const qMulti = await callTool(ctx, 'maya_cmd', {
+    code: 'def twice(n):\n    return n * 2\n\ntwice(21)', mode: 'query', port: fake.port, timeoutMs: 60000,
+  });
+  check('query mode supports multiline setup + final expression', qMulti.value?.result === 42);
+
+  const qUnicode = await callTool(ctx, 'maya_cmd', { code: '"影森满 / 月を砕く"', mode: 'query', port: fake.port, timeoutMs: 60000 });
+  check('query results preserve Unicode', qUnicode.value?.result === '影森满 / 月を砕く' && textOf(qUnicode).includes('月を砕く'));
+
+  const qNone = await callTool(ctx, 'maya_cmd', { code: 'x = 1\ny = 2', mode: 'query', port: fake.port, timeoutMs: 60000 });
+  check('query mode without a trailing expression reports no result', qNone.value?.ok === true && qNone.value?.hasResult === false && textOf(qNone).includes('no expression result'));
+
+  const qFail = await callTool(ctx, 'maya_cmd', { code: 'raise ValueError("query boom")', mode: 'query', port: fake.port, timeoutMs: 60000 });
+  check('query-mode exceptions return ok=false and a traceback', qFail.value?.ok === false && qFail.value?.error?.includes('ValueError: query boom') && textOf(qFail).startsWith('maya_cmd FAILED (query)'));
+
   const unreachable = await callTool(ctx, 'maya_cmd', { code: 'print(1)', port: 1, timeoutMs: 3000 });
   check('unreachable port gives the setup hint', unreachable.isError === true && /commandPort/.test(textOf(unreachable)), textOf(unreachable).slice(0, 120));
 
@@ -213,6 +265,18 @@ async function main() {
 
     const second = await callTool(ctx, 'maya_session', { action: 'run', code: 'print("counter:", counter + 1)', timeoutMs: 60000 });
     check('namespace persists between calls', textOf(second).includes('counter: 42'));
+
+    const qSession = await callTool(ctx, 'maya_session', {
+      action: 'run', mode: 'query', code: 'print("query log")\n{"counter": counter, "next": counter + 1}', timeoutMs: 60000,
+    });
+    check('session query mode returns a typed result', qSession.value?.ok === true && qSession.value?.result?.next === 42, textOf(qSession).split('\n')[0]);
+    check('session query mode keeps logs in stdout', qSession.value?.stdout?.includes('query log') && textOf(qSession).startsWith('maya_session run ok (query)'));
+
+    const qSessionScalar = await callTool(ctx, 'maya_session', { action: 'run', mode: 'query', code: 'counter + 1', timeoutMs: 60000 });
+    check('session query works without print', qSessionScalar.value?.result === 42 && textOf(qSessionScalar).includes('result (int):'));
+
+    const qSessionError = await callTool(ctx, 'maya_session', { action: 'run', mode: 'query', code: '1 / 0', timeoutMs: 60000 });
+    check('session query exceptions return ok=false', qSessionError.value?.ok === false && qSessionError.value?.error?.includes('ZeroDivisionError'));
 
     const preimport = await callTool(ctx, 'maya_session', {
       action: 'run',

@@ -112,7 +112,9 @@ sum of counts exceeds the number of commands.
 
 ## `maya_cmd`
 
-Execute Python inside a **running** Maya GUI over its command port and return the captured output.
+Execute Python inside a **running** Maya GUI over its command port. In the default
+`script` mode this captures printed output. In `query` mode it evaluates the last
+expression and returns its value as typed data, without `print()` or log scraping.
 
 | Parameter | Type | Required | Default | Meaning |
 |---|---|---|---|---|
@@ -120,8 +122,15 @@ Execute Python inside a **running** Maya GUI over its command port and return th
 | `host` | string | no | config host | command port host |
 | `port` | integer | no | config port | command port number |
 | `timeoutMs` | integer | no | `20000` | 500–600000 ms |
+| `mode` | string enum | no | `script` | `script`: capture printed stdout; `query`: return the last expression as `result` |
 
-Returns: `{ report, ok, output, truncated, elapsedMs, host, port }`
+Returns in script mode: `{ report, ok, mode: "script", output, truncated, elapsedMs, host, port }`.
+In query mode: `{ report, ok, mode: "query", result, hasResult, resultType, stdout, stderr, error, output, truncated, elapsedMs, host, port }`.
+
+**Script mode** is for actions and logs. Maya's command port returns the value of
+the last expression, but in script mode the payload is wrapped in `exec()`; a bare
+`cmds.currentTime(q=True)` therefore runs and returns nothing. Use `print(...)`
+for values you want to see as text:
 
 ```python
 import maya.cmds as cmds
@@ -138,6 +147,39 @@ exists: True
 A raised exception returns `maya_cmd FAILED` with the formatted traceback and `ok: false`;
 a closed port raises an error naming the exact `cmds.commandPort(name=":6000", sourceType="python")`
 line to run in Maya. Code runs on Maya's main thread, so keep probes short.
+
+**Query mode** is for data. End the code with a bare expression; its value comes
+back as `result` (numbers, strings, lists and dicts keep their type; tuples become
+lists and non-JSON objects become strings). Printed logs still arrive separately in
+`stdout`. This uses the command port's native expression-return value
+(`<value>\n\0`), not the sentinel channel.
+
+```python
+import maya.cmds as cmds
+{
+    "frame": cmds.currentTime(query=True),
+    "meshes": len(cmds.ls(type="mesh")),
+}
+```
+
+```js
+const out = await tools.maya_cmd({ code, mode: 'query', timeoutMs: 10000 });
+out.result;  // { frame: 136, meshes: 17 }
+```
+
+```
+maya_cmd ok (query) — 127.0.0.1:6000 in 6ms
+result (dict):
+{
+  "frame": 136,
+  "meshes": 17
+}
+```
+
+If the code ends in a statement rather than an expression, `ok` is still true and
+`hasResult` is false. Exceptions set `ok: false` and fill `error` with the traceback;
+`stdout` remains available. Responses are capped at 512 KiB. `mode: "script"`
+remains the default, so existing callers are unchanged.
 
 ---
 
@@ -191,8 +233,10 @@ against a scene; use `maya_standalone` for a one-shot script in a pristine inter
 | `mayapy` | string | no | auto-detected | interpreter override (`start`) |
 | `cleanPrefs` | boolean | no | `true` | isolate preferences (`start`) |
 | `timeoutMs` | integer | no | `60000` run / `180000` start | 500–900000 ms |
+| `mode` | string enum | no | `script` | for `run`: `script` captures stdout; `query` returns the last expression as `result` |
 
-Returns: `{ report, ok, stdout, stderr, error, elapsedMs, scene, session }`
+Returns: `{ report, ok, mode, stdout, stderr, error, elapsedMs, scene, session }`;
+with `mode: "query"` it also includes `result`, `hasResult` and `resultType`.
 
 ```python
 # call 1 — run starts the session automatically
@@ -217,6 +261,16 @@ C:/tmp/demo.ma
 ['body']
 scene: C:/tmp/demo.ma | nodes: 56
 ```
+
+Use `mode: "query"` when you want a value instead of printed text:
+
+```js
+const q = await tools.maya_session({ action: 'run', mode: 'query', code: '{"frame": cmds.currentTime(query=True), "roots": cmds.ls(assemblies=True)}' });
+q.result;  // typed object, no print() or stdout parsing
+```
+
+The same namespace persists across script and query calls. Query mode cannot see
+the user's live GUI scene; use `maya_cmd` with the same `mode` for that.
 
 An Outliner walk is just Python:
 

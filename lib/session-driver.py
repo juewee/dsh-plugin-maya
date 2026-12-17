@@ -11,13 +11,15 @@ code writes straight to file descriptor 1, so the protocol survives a stray
 `os.write(1, ...)` or a C extension printing to the real stdout.
 
 Protocol:
-    {"action": "run", "id": "...", "code": "..."}   execute code, reply with a result
+    {"action": "run", "id": "...", "code": "...", "mode": "script"}   capture printed output
+    {"action": "run", "id": "...", "code": "...", "mode": "query"}    also return the last expression
     {"action": "shutdown", "id": "..."}             reply, then exit
 
 Because the namespace is reused, variables, imports and the loaded scene persist
 between requests: this is a Maya session, not a fresh interpreter per call.
 """
 
+import ast
 import io
 import json
 import os
@@ -48,6 +50,24 @@ def _scene_state():
         }
     except BaseException:
         return None
+
+
+def _jsonable(_v, _depth=0):
+    """Convert a query result into a JSON-safe value without losing structure."""
+    if _depth > 8:
+        return str(_v)
+    if _v is None or isinstance(_v, (bool, int, str)):
+        return _v
+    if isinstance(_v, float):
+        return _v if _v == _v and _v not in (float("inf"), float("-inf")) else str(_v)
+    if isinstance(_v, (list, tuple, set, frozenset)):
+        return [_jsonable(_x, _depth + 1) for _x in _v]
+    if isinstance(_v, dict):
+        return {str(_k): _jsonable(_x, _depth + 1) for _k, _x in _v.items()}
+    try:
+        return [_jsonable(_x, _depth + 1) for _x in _v]
+    except Exception:
+        return str(_v)
 
 
 def main():
@@ -82,27 +102,44 @@ def main():
             return 0
 
         code = request.get("code", "")
+        mode = "query" if request.get("mode") == "query" else "script"
         captured_out, captured_err = io.StringIO(), io.StringIO()
         started = time.time()
         ok, error = True, None
+        has_result, result, result_type = False, None, None
         sys.stdout, sys.stderr = captured_out, captured_err
         try:
-            exec(compile(code, "<dsh-maya-session>", "exec"), namespace)
+            if mode == "query":
+                tree = ast.parse(code, "<dsh-maya-session>", "exec")
+                last = None
+                if tree.body and isinstance(tree.body[-1], ast.Expr):
+                    last = tree.body.pop()
+                if tree.body:
+                    exec(compile(tree, "<dsh-maya-session>", "exec"), namespace)
+                if last is not None:
+                    value = eval(compile(ast.Expression(last.value), "<dsh-maya-session>", "eval"), namespace)
+                    has_result, result_type, result = True, type(value).__name__, _jsonable(value)
+            else:
+                exec(compile(code, "<dsh-maya-session>", "exec"), namespace)
         except BaseException:
             ok = False
             error = traceback.format_exc()
         finally:
             sys.stdout, sys.stderr = _real_stdout, _real_stderr
 
-        _emit({
+        payload = {
             "id": request_id,
             "ok": ok,
+            "mode": mode,
             "stdout": captured_out.getvalue(),
             "stderr": captured_err.getvalue(),
             "error": error,
             "elapsedMs": int((time.time() - started) * 1000),
             "scene": _scene_state(),
-        })
+        }
+        if mode == "query":
+            payload.update({"hasResult": has_result, "resultType": result_type, "result": result if has_result else None})
+        _emit(payload)
 
     return 0
 

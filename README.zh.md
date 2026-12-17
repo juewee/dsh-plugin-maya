@@ -25,9 +25,9 @@ socket 脚本变成一个带帧协议的 command port 客户端。
 | `maya_doc_search` | 每版约 1500 条命令的排序检索，可加分类过滤 |
 | `maya_doc_get` | 最多 8 条命令的完整条目：描述 + 官方原始示例 + URL |
 | `maya_doc_categories` | 分类 → 子分类 → 命令数，用于按主题浏览 |
-| `maya_cmd` | 在**正在运行的 Maya** 里执行 Python，回传 stdout 和异常栈 |
+| `maya_cmd` | 在**正在运行的 Maya** 里执行 Python；脚本模式回传 stdout/异常栈，`mode: "query"` 把最后一个表达式的值作为 `result` 返回 |
 | `maya_standalone` | 用 `mayapy.exe` 无界面跑脚本，回传 stdout/stderr/退出码 |
-| `maya_session` | 常驻无界面 Maya：跨多次调用保持状态，可打开场景、遍历大纲、修改并保存 |
+| `maya_session` | 常驻无界面 Maya：跨多次调用保持状态，可打开场景、遍历大纲、修改并保存；`mode: "query"` 也可返回值 |
 
 另外附带 4 个技能，**不需要安装插件**就能进入 DSH 技能目录：
 
@@ -66,6 +66,17 @@ maya_doc_get ["blendShape", "setKeyframe"]   → 确切参数 + 官方示例
 maya_standalone <script>                     → 在干净场景里真的能跑吗？
 maya_session  <打开 .ma、遍历大纲、修改、保存>  → 多步操作，Maya 只启动一次
 maya_cmd <probe>                             → 在用户当前场景里对不对？
+maya_cmd mode="query" <表达式>               → 直接把表达式的值作为 result 返回，不用 print
+```
+
+`maya_cmd` 默认是脚本模式（捕获 stdout 和异常栈）。要取数据时传 `mode: "query"`，
+并让代码以一个裸表达式结尾：命令端口的原生表达式返回值会作为有类型的 `result`
+（数字、字符串、列表、字典）返回，`print()` 日志仍单独放在 `stdout`。
+`maya_session` 的 `action: "run"` 也支持同样的 `mode`。
+
+```js
+await tools.maya_cmd({ mode: 'query', code: 'import maya.cmds as cmds\ncmds.currentTime(q=True)' });
+// { ok: true, result: 136, resultType: 'float', stdout: '', ... }
 ```
 
 PTC 模式下等价写法是在 `run_code` 里 `await tools.maya_doc_search({ query: 'blendShape' })`。
@@ -75,10 +86,10 @@ PTC 模式下等价写法是在 `run_code` 里 `await tools.maya_doc_search({ qu
 ```
 dsh-plugin-maya/
 ├── lib/                     插件运行时（零依赖）
-│   ├── index.js             入口：name / inject / apply + 六个工具
+│   ├── index.js             入口：name / inject / apply + 工具定义
 │   ├── schema.js            defineTool 等价实现 + JSON Schema 参数校验
 │   ├── maya-docs.js         懒加载缓存的文档库、排序检索、分类树
-│   ├── command-port.js      带哨兵分帧的 Maya command port 客户端
+│   ├── command-port.js      Maya command port 客户端（脚本哨兵 + 查询结果信封）
 │   ├── standalone.js        mayapy 执行器 + 解释器探测
 │   ├── session.js           常驻无界面 Maya 客户端
 │   └── session-driver.py    常驻会话的进程内驱动

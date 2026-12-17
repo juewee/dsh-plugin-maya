@@ -4,6 +4,24 @@ All notable changes to this project are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and the project uses
 [semantic versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Added
+
+- **Query mode for `maya_cmd` and `maya_session`** — pass `mode: "query"` and end
+  the Python with a bare expression. The command port's native last-expression
+  value is returned as a JSON-safe, typed `result` (`hasResult`, `resultType`),
+  while `print()` logs stay separate in `stdout` (and `stderr`). No print/sentinel
+  scraping is needed for frame numbers, controller lists, counts or dicts.
+- Query mode uses one base64-wrapped expression that returns a JSON envelope;
+  tuples/sets become arrays, non-JSON objects become strings, exceptions return
+  `ok: false` with a traceback, and replies stay capped at 512 KiB. Script mode
+  remains the default and is unchanged.
+- The persistent session driver now evaluates the last expression for
+  `mode: "query"` and includes `result`/`hasResult`/`resultType` in its framed
+  reply. Tests cover print/result separation, Unicode, multiline setup,
+  exceptions, no-result queries and session queries.
+
 ## [0.4.0] - 2026-11-04
 
 ### Added
