@@ -1,6 +1,6 @@
 # dsh-plugin-maya
 
-[MCP setup and CLI](docs/mcp.md) · Run `node scripts/maya-mcp.mjs` for stdio. Both DSH and MCP expose seven additional tools for scene summaries, inspection, animation metrics, loop checks, snapshots, viewport stills and PNG playblasts.
+[MCP setup and CLI](docs/mcp.md) · Run `node scripts/maya-mcp.mjs` for stdio. Both DSH and MCP expose rig scans, isolated motion probes and seven tools for scene summaries, inspection, animation metrics, loop checks, snapshots, viewport stills and PNG playblasts.
 
 [![ci](https://github.com/juewee/dsh-plugin-maya/actions/workflows/ci.yml/badge.svg)](https://github.com/juewee/dsh-plugin-maya/actions/workflows/ci.yml)
 [![license: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
@@ -20,6 +20,8 @@ English | [中文](README.zh.md)
 
 | Tool | Purpose |
 |---|---|
+| `maya_rig_scan` | list rig candidates by root and namespace, find controls, inspect input connections or audit key timing |
+| `maya_rig_probe` | measure joint responses to small channel changes in an isolated copy of a saved rig, with cached reports |
 | `maya_status` | mayapy path/version, command-port reachability, installed doc versions |
 | `maya_doc_search` | ranked search over ~1500 commands per version, optional category filter |
 | `maya_doc_get` | full entry for up to 8 commands: description + verbatim official examples + URL |

@@ -120,7 +120,7 @@ async function main() {
     debugLogPath: join(PLUGIN_ROOT, 'test', 'load.log'),
   });
   const names = ctx.tools.schemas().map((schema) => schema.name).filter((name) => name.startsWith('maya_'));
-  check('fourteen maya tools registered', names.length === 14, names.join(', '));
+  check('sixteen maya tools registered', names.length === 16, names.join(', '));
 
   section('maya_status');
   const status = await callTool(ctx, 'maya_status', { probe: true });
@@ -208,7 +208,7 @@ async function main() {
     const sceneFile = join(workDir, 'session_scene.ma');
     const scenePathLine = 'scene_path = ' + JSON.stringify(sceneFile);
 
-    const first = await callTool(ctx, 'maya_session', { action: 'run', code: 'counter = 41\nprint("session alive")', timeoutMs: 180000 });
+    const first = await callTool(ctx, 'maya_session', { action: 'run', code: 'counter = 41\nprint("session alive", cmds.about(version=True))', timeoutMs: 180000 });
     check('session auto-starts on run', textOf(first).startsWith('maya_session run ok'), textOf(first).split('\n')[0]);
 
     const second = await callTool(ctx, 'maya_session', { action: 'run', code: 'print("counter:", counter + 1)', timeoutMs: 60000 });
@@ -273,6 +273,15 @@ async function main() {
 
     const summary = JSON.parse(textOf(await callTool(ctx, 'maya_scene_summary', {})));
     check('summary sees the current session', summary.roots.includes('rig'));
+    await callTool(ctx, 'maya_session', { code: [
+      'ctrl = cmds.circle(name="arm_CTRL", ch=False)[0]',
+      'cmds.parent(ctrl, "rig")',
+      'cmds.setKeyframe(ctrl + ".tx", t=2, v=1)',
+    ].join('\n') });
+    const inventory = JSON.parse(textOf(await callTool(ctx, 'maya_rig_scan', { roots: ['|rig'] })));
+    check('discovers the curve control', inventory.groups === 1 && inventory.page[0].candidates === 1);
+    const audit = JSON.parse(textOf(await callTool(ctx, 'maya_rig_scan', { op: 'audit', group: inventory.page[0].id })));
+    check('compact rig audit counts keyed channels', audit.channels === 1 && audit.poses === 1);
     const inspected = JSON.parse(textOf(await callTool(ctx, 'maya_inspect', { node: 'body' })));
     check('inspect reads cube topology', inspected.vertices === 8 && inspected.faces === 6);
     await callTool(ctx, 'maya_session', {

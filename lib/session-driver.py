@@ -53,7 +53,7 @@ def _scene_state():
 def main():
     import maya.standalone
     maya.standalone.initialize(name="python")
-    import maya.cmds as cmds  # noqa: F401  (proves the import path works)
+    import maya.cmds as cmds
 
     _emit({
         "event": "ready",
