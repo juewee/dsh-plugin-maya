@@ -15,7 +15,7 @@ How to write Maya Python that actually runs. The `maya_*` tools are the ground t
 | Does a command exist / exact name / category | `maya_doc_search` |
 | Syntax, flags, official Python examples | `maya_doc_get` |
 | Browse by topic when no name is known | `maya_doc_categories` then `maya_doc_search` with `category` |
-| Run code in the user's running Maya | `maya_cmd` |
+| Run code in the user's running Maya | `maya_cmd` (script mode) or `maya_cmd` with `mode="query"` for a returned value |
 | Test a script headlessly in a fresh scene | `maya_standalone` |
 | Open a scene and inspect/edit it over several steps | `maya_session` (persistent headless Maya) |
 
@@ -25,7 +25,7 @@ How to write Maya Python that actually runs. The `maya_*` tools are the ground t
 2. Look up every non-trivial command with `maya_doc_search` / `maya_doc_get`. Do not guess flag names or return-value shapes; the docs contain verbatim examples.
 3. Write the script with named nodes and explicit error handling (see below).
 4. Verify with `maya_standalone` (headless, safe, repeatable) — assert the result with `print()` lines, then read the captured stdout. This is the cheapest way to prove a script works. For work that needs several steps against one scene (open a file, walk the DAG, tweak, save), use `maya_session` instead: it keeps the interpreter and the scene alive, so you pay Maya's startup once.
-5. If the user has Maya open, verify in their real session with `maya_cmd` (inspect or create, then query back). Warn before destructive operations (delete, `file -new`, batch rename).
+5. If the user has Maya open, verify in their real session with `maya_cmd` (inspect or create, then query back). For a value, use `maya_cmd` with `mode="query"` ending in a bare expression; the last expression's value is returned in `result` with no `print` needed. Warn before destructive operations (delete, `file -new`, batch rename).
 6. Deliver the script plus the exact way to run it.
 
 ## Doc data
@@ -66,7 +66,17 @@ Persist it in `Documents/maya/<version>/scripts/userSetup.py` to have it every l
 
 - `maya.cmds` is **not** pre-imported in the payload — start with `import maya.cmds as cmds`.
 - Code runs on Maya's main thread; a long loop blocks the UI. Keep probes short.
-- `print()` output and tracebacks come back in the tool result; a raised exception returns `maya_cmd FAILED` with the traceback, which is your debugging loop.
+- The default **script mode** captures `print()` output and tracebacks; a raised exception returns `maya_cmd FAILED` with the traceback. A bare return value is **not** returned in script mode — `cmds.currentTime(q=True)` runs but its value is discarded.
+- To read data, pass `mode="query"` and end the code with a bare expression. Its JSON-safe value comes back as `result` (numbers, strings, lists, dicts), while `print()` logs remain separate in `stdout`. No `print()` and no log parsing is needed:
+
+  ```js
+  await tools.maya_cmd({ mode: 'query', code: 'import maya.cmds as cmds\ncmds.currentTime(q=True)' });
+  // → { ok: true, result: 136.0, resultType: 'float', stdout: '', ... }
+
+  await tools.maya_cmd({ mode: 'query', code: 'import maya.cmds as cmds\n{"frame": cmds.currentTime(q=True), "meshes": len(cmds.ls(type="mesh"))}' });
+  // → result: { frame: 136.0, meshes: 17 }
+  ```
+- Query replies are capped at 512 KiB; end on a statement and `hasResult` is false. Use query mode for inspection, script mode for side effects/logs.
 - No authentication: never expose the port beyond localhost.
 
 ## Testing headlessly (`maya_standalone`)
@@ -96,10 +106,12 @@ Use it when a task is naturally several steps against one scene — open a file,
 ```
 maya_session action="run" code="import maya.cmds as cmds; cmds.file('D:/scenes/a.ma', open=True, force=True); print(len(cmds.ls()))"
 maya_session action="run" code="print(cmds.listRelatives('rig', children=True))"   # namespace still there
+maya_session action="run" mode="query" code="cmds.currentTime(q=True)"            # value in result, no print
 maya_session action="stop"
 ```
 
 - The namespace, imports and loaded scene persist between calls; `cmds` is already imported.
+- On `action="run"`, `mode="query"` returns the last expression's value as `result` (with `hasResult` and `resultType`) just like `maya_cmd`; `print()` stays in `stdout`.
 - It is a private Maya instance: it cannot see the user's open GUI scene — use `maya_cmd` for that.
 - Opening a file replaces the session scene; saving with `cmds.file(path, save=True)` on a new scene fails — `cmds.file(rename=path)` first, then `cmds.file(save=True, type="mayaAscii")`.
 - A call that exceeds `timeoutMs` kills the session; the next `run` starts a fresh one.
@@ -122,7 +134,7 @@ for root in cmds.ls(assemblies=True):
 3. `cmds.ls()` / `cmds.listRelatives()` can return `None` — use `or []`.
 4. Check existence with `cmds.objExists()` before operating.
 5. Use full attribute names (`translateX`) unless brevity matters.
-6. Wrap risky operations in `try/except` and report via `print` so `maya_standalone` / `maya_cmd` show the failure.
+6. Wrap risky operations in `try/except` and report via `print` so script-mode `maya_standalone` / `maya_cmd` show the failure; in query mode an exception already comes back as `ok=false` with the traceback.
 7. Prefer `force=True` on file operations that may overwrite, and never save over the user's scene without saying so.
 8. Guard UI code with `cmds.window(name, exists=True)` / `deleteUI` before rebuilding.
 9. Return values: most create commands return `[transform, shape]` — take `[0]` for the transform.

@@ -104,10 +104,11 @@ can be proven without reading host process logs.
 
 ## Command-port protocol
 
-Maya's command port executes whatever Python text arrives on the socket and echoes
-Script Editor output back. There is no framing, so the naive implementation
-(`send`, `recv(4096)` once) loses output and hangs on exceptions. This client adds
-framing:
+Maya's command port executes Python text arriving on the socket. Its native reply
+is the value of the last expression (`<value>\n\0`); `print()` text normally only
+reaches the Script Editor unless `echoOutput` is enabled. There is no built-in
+request framing, so the naive implementation (`send`, `recv(4096)` once) loses
+results and hangs on exceptions. This client has two modes:
 
 1. **Wrap.** The user's code is embedded in a generated program that executes it and
    then *always* prints a random sentinel:
@@ -133,6 +134,26 @@ framing:
    returns everything before it. The sentinel's trailing digit carries success or
    failure, so a traceback becomes `maya_cmd FAILED` plus the stack instead of a
    timeout.
+
+### Query mode (`mode: "query"`)
+
+Queries do not use the sentinel at all. The client base64-wraps a generated
+program into **one Python expression**; evaluating that expression returns a JSON
+envelope as Maya's native last-expression value. Inside the wrapper the last
+expression of the user's code is evaluated separately after the preceding
+statements, with stdout/stderr redirected to `StringIO`:
+
+```json
+{"ok": true, "result": 136.0, "hasResult": true, "resultType": "float", "stdout": "...", "stderr": "", "error": null}
+```
+
+The socket reader waits for the NUL terminator, strips an optional echoed command
+line, and parses the JSON into `{ result, hasResult, resultType, stdout, stderr,
+error }`. No `print()` is needed for a value, and logs cannot be confused with it.
+Tuples/sets become arrays, non-JSON objects become strings, non-finite floats
+become strings; responses remain capped at 512 KiB. Script mode stays the default
+and unchanged. The persistent session driver implements the same query path and
+returns `result`, `hasResult`, `resultType` in its framed JSON reply.
 
 Cancellation is cooperative: an aborted call destroys the socket and reports
 `aborted by caller`, but code already running inside Maya keeps running — the client

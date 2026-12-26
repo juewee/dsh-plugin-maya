@@ -14,3 +14,10 @@
 - Check a first frame or representative frame when setup is uncertain. For each completed range, check expected frame numbers, dimensions, and readable output. Where the renderer has produced partial clears or damaged frames, inspect the suspect frames or run a targeted pixel check. Retry affected work, preserving verified outputs.
 - Track render sessions by shot, version, and output path so a long render can be monitored, resumed, or reused safely. Publish usable individual clips as they pass verification when that helps the user review progress.
 - Assemble according to the editorial cut list. If an established sequence drops a shared endpoint, apply that only at the specified seams and keep the requested shot lengths for individual clips. Verify the final shot order, boundary index mapping, frame count, dimensions, frame rate, and duration from the delivered video.
+
+## Repeat deliveries
+
+- Compare the intended deliverables with enabled scene entries, resolved roots, output paths and final bake ranges. Flag empty jobs, cancelled jobs, missing items and collisions. A file left by an older run is not evidence of success.
+- Reuse only verified outputs whose dependencies still match. Color-only texture changes usually require a preview. Check for driven geometry or displacement before reusing a cache. For a single edited group include dependent copies. A camera edit may affect camera-driven geometry.
+- For a local revision, include handles around the changed frames. Reuse other frames only when references, shading, camera, lighting, simulation state and render settings agree. Compare shots at the same frame and label before/after clearly.
+- Stage and verify before an authorized overwrite. Record any outputs deliberately left at a previous revision, such as a reel after a shot-only refresh. Keep cleanup scoped to the requested artifacts.

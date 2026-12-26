@@ -1,0 +1,7 @@
+# Texture sequence checks
+
+1. Confirm which shader and file node drive the visible region. Check the resolved rig and model versions, texture overrides, working copy and target session. Inspect the current scene without saving it when asked to diagnose.
+2. If available, run `maya_sequence_audit` on the intended nodes and inclusive shot range. For example `{"nodes":["petalsFile"],"start":101,"end":460,"cycle":[1,180]}`. Only specify a known cycle, in effective image numbers including offsets. Otherwise investigate non-unit transitions. Do not silently repair intentional holds, offsets or cut compensation.
+3. Read the compact findings first. Examples are [destination frame, previous image, current image]. On request or suspicion of missing images use `checkFiles:true` for absolute numbered paths. Use `save:true` for full local JSON when needed. A directory lookup proves neither decoding nor viewport playback.
+4. Compare suspect frames against source pixels. Distinguish missing numbers, identical images, uneven motion, caching and encoded playback. Isolate the relevant geometry in a copy, hold the view fixed and account for deformation. Compare consecutive frames and the wrap. If GUI and batch disagree, record hardware cycling, color transform and path differences.
+5. Test a few actual rendered frames before a long job. When staging a renamed sequence, verify the one-to-one mapping including both ends, preserve originals and distinguish a render-only override from a saved scene change. Report which version was actually rendered.

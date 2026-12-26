@@ -13,3 +13,9 @@
 - Stagger layers with distinct start and settle times. To reduce how much they travel while keeping the rhythm and the downstream pose, scale each layer's difference from the fixed endpoint. Compare the key times and the endpoint after saving.
 - When a user directs downstream work from an approved shot, identify which boundaries have changed. If a later upstream revision keeps the shared boundary pose and the downstream scene inputs agree, completed downstream renders can be reused. Update dependent work when the seam or another shared input changes.
 - If the user wants to inspect one shot before the rest, produce a usable staged or versioned scene at that checkpoint and follow their steering before applying it elsewhere.
+
+## Motion checks
+
+- Treat the loop check and the delivered range separately. If 101 matches 461, delivering 101–460 once gives 360 frames. Check 459, 460, 101 and 102 in context. A cut to the next shot need not repeat the last displayed frame.
+- Trace the final camera to the intended rig control before keying. Compare evaluated camera matrices, focal length and film gate at the cut. Inspect edges at extremes of camera shake.
+- For overlapping plant or crowd motion, measure a few visible landmarks from a fixed view. Check for near-identical velocities across copies and a speed dip followed by acceleration in the same direction. Vary onset, rebound count and settle time as appropriate. Preserve intentional shared beats. Validate the revised motion in the shot camera.

@@ -75,6 +75,18 @@ function textOf(result) {
 /** A fake Maya command port: decodes the payload this client sends and runs it with real Python. */
 async function startFakeMaya() {
   const dir = await mkdtemp(join(tmpdir(), 'dsh-maya-fake-'));
+  const queryRunner = [
+    'import sys, traceback',
+    '_src = sys.stdin.read()',
+    'try:',
+    '    _value = eval(compile(_src, "<fake-maya-query>", "eval"), {"__name__": "__fake_maya__"})',
+    'except BaseException:',
+    '    sys.stdout.write(traceback.format_exc())',
+    '    sys.stdout.write("\\n\\0")',
+    '    raise SystemExit(0)',
+    'sys.stdout.write("" if _value is None else str(_value))',
+    'sys.stdout.write("\\n\\0")',
+  ].join('\n');
   const server = net.createServer((socket) => {
     let buffer = '';
     socket.on('data', async (chunk) => {
@@ -86,6 +98,21 @@ async function startFakeMaya() {
       const match = /b64decode\('([A-Za-z0-9+/=]+)'\)/.exec(statement);
       if (!match) {
         socket.end('unparsable statement\n');
+        return;
+      }
+      // Query mode is a single Python expression. Real Maya returns its value
+      // followed by NUL; the fake uses a real interpreter to do the same.
+      if (statement.includes('<dsh-maya-query>')) {
+        const qchild = spawn(PYTHON, ['-c', queryRunner], {
+          windowsHide: true,
+          env: { ...process.env, PYTHONIOENCODING: 'utf-8' },
+        });
+        let qout = '';
+        qchild.stdout.on('data', (d) => { qout += d.toString('utf8'); });
+        qchild.stderr.on('data', (d) => { qout += d.toString('utf8'); });
+        qchild.on('error', (e) => socket.end('fake maya query failed: ' + e.message + '\n'));
+        qchild.on('close', () => { socket.write(qout); socket.end(); });
+        qchild.stdin.end(statement);
         return;
       }
       const payload = Buffer.from(match[1], 'base64').toString('utf8');
@@ -120,7 +147,7 @@ async function main() {
     debugLogPath: join(PLUGIN_ROOT, 'test', 'load.log'),
   });
   const names = ctx.tools.schemas().map((schema) => schema.name).filter((name) => name.startsWith('maya_'));
-  check('seven maya tools registered', names.length === 7, names.join(', '));
+  check('seventeen maya tools registered', names.length === 17, names.join(', '));
 
   section('maya_status');
   const status = await callTool(ctx, 'maya_status', { probe: true });
@@ -170,6 +197,31 @@ async function main() {
   const stateRun = await callTool(ctx, 'maya_cmd', { code: 'x = 2 + 3\nprint("sum", x)', port: fake.port, timeoutMs: 60000 });
   check('multiline payload works', textOf(stateRun).includes('sum 5'));
 
+  const qScalar = await callTool(ctx, 'maya_cmd', { code: '6 * 7', mode: 'query', port: fake.port, timeoutMs: 60000 });
+  check('query mode returns the last expression without print', qScalar.value?.ok === true && qScalar.value?.result === 42 && qScalar.value?.resultType === 'int', textOf(qScalar).split('\n')[0]);
+  check('query-mode report starts with the query marker', textOf(qScalar).startsWith('maya_cmd ok (query)') && textOf(qScalar).includes('result (int):'));
+
+  const qMixed = await callTool(ctx, 'maya_cmd', {
+    code: 'print("one log line")\npayload = {"frame": 136, "nodes": ["a", "b"]}\npayload',
+    mode: 'query', port: fake.port, timeoutMs: 60000,
+  });
+  check('query mode keeps print logs separate from result', qMixed.value?.stdout?.includes('one log line') && JSON.stringify(qMixed.value?.result) === '{"frame":136,"nodes":["a","b"]}', textOf(qMixed).slice(0, 150));
+  check('query-mode logs are rendered under stdout', textOf(qMixed).includes('--- stdout ---') && textOf(qMixed).includes('one log line'));
+
+  const qMulti = await callTool(ctx, 'maya_cmd', {
+    code: 'def twice(n):\n    return n * 2\n\ntwice(21)', mode: 'query', port: fake.port, timeoutMs: 60000,
+  });
+  check('query mode supports multiline setup + final expression', qMulti.value?.result === 42);
+
+  const qUnicode = await callTool(ctx, 'maya_cmd', { code: '"影森满 / 月を砕く"', mode: 'query', port: fake.port, timeoutMs: 60000 });
+  check('query results preserve Unicode', qUnicode.value?.result === '影森满 / 月を砕く' && textOf(qUnicode).includes('月を砕く'));
+
+  const qNone = await callTool(ctx, 'maya_cmd', { code: 'x = 1\ny = 2', mode: 'query', port: fake.port, timeoutMs: 60000 });
+  check('query mode without a trailing expression reports no result', qNone.value?.ok === true && qNone.value?.hasResult === false && textOf(qNone).includes('no expression result'));
+
+  const qFail = await callTool(ctx, 'maya_cmd', { code: 'raise ValueError("query boom")', mode: 'query', port: fake.port, timeoutMs: 60000 });
+  check('query-mode exceptions return ok=false and a traceback', qFail.value?.ok === false && qFail.value?.error?.includes('ValueError: query boom') && textOf(qFail).startsWith('maya_cmd FAILED (query)'));
+
   const unreachable = await callTool(ctx, 'maya_cmd', { code: 'print(1)', port: 1, timeoutMs: 3000 });
   check('unreachable port gives the setup hint', unreachable.isError === true && /commandPort/.test(textOf(unreachable)), textOf(unreachable).slice(0, 120));
 
@@ -208,11 +260,34 @@ async function main() {
     const sceneFile = join(workDir, 'session_scene.ma');
     const scenePathLine = 'scene_path = ' + JSON.stringify(sceneFile);
 
-    const first = await callTool(ctx, 'maya_session', { action: 'run', code: 'counter = 41\nprint("session alive")', timeoutMs: 180000 });
+    const first = await callTool(ctx, 'maya_session', { action: 'run', code: 'counter = 41\nprint("session alive", cmds.about(version=True))', timeoutMs: 180000 });
     check('session auto-starts on run', textOf(first).startsWith('maya_session run ok'), textOf(first).split('\n')[0]);
 
     const second = await callTool(ctx, 'maya_session', { action: 'run', code: 'print("counter:", counter + 1)', timeoutMs: 60000 });
     check('namespace persists between calls', textOf(second).includes('counter: 42'));
+
+    const qSession = await callTool(ctx, 'maya_session', {
+      action: 'run', mode: 'query', code: 'print("query log")\n{"counter": counter, "next": counter + 1}', timeoutMs: 60000,
+    });
+    check('session query mode returns a typed result', qSession.value?.ok === true && qSession.value?.result?.next === 42, textOf(qSession).split('\n')[0]);
+    check('session query mode keeps logs in stdout', qSession.value?.stdout?.includes('query log') && textOf(qSession).startsWith('maya_session run ok (query)'));
+
+    const qSessionScalar = await callTool(ctx, 'maya_session', { action: 'run', mode: 'query', code: 'counter + 1', timeoutMs: 60000 });
+    check('session query works without print', qSessionScalar.value?.result === 42 && textOf(qSessionScalar).includes('result (int):'));
+
+    const qSessionError = await callTool(ctx, 'maya_session', { action: 'run', mode: 'query', code: '1 / 0', timeoutMs: 60000 });
+    check('session query exceptions return ok=false', qSessionError.value?.ok === false && qSessionError.value?.error?.includes('ZeroDivisionError'));
+
+    const preimport = await callTool(ctx, 'maya_session', {
+      action: 'run',
+      code: 'print("cmds preimported:", "cmds" in globals())\nprint("cmds usable:", cmds.about(version=True))',
+      timeoutMs: 60000,
+    });
+    check(
+      'cmds is already imported in the session namespace',
+      textOf(preimport).includes('cmds preimported: True') && /cmds usable: \d/.test(textOf(preimport)),
+      textOf(preimport).split('\n').find((line) => line.startsWith('cmds preimported')) ?? '',
+    );
 
     const build = await callTool(ctx, 'maya_session', {
       action: 'run',
@@ -259,6 +334,43 @@ async function main() {
 
     const status = await callTool(ctx, 'maya_status', { probe: false });
     check('maya_status reports the running session', /maya session: running \(pid \d+/.test(textOf(status)), textOf(status).split('\n').slice(-1)[0]);
+
+    const summary = JSON.parse(textOf(await callTool(ctx, 'maya_scene_summary', {})));
+    check('summary sees the current session', summary.roots.includes('rig'));
+    await callTool(ctx, 'maya_session', { code: [
+      'ctrl = cmds.circle(name="arm_CTRL", ch=False)[0]',
+      'cmds.parent(ctrl, "rig")',
+      'cmds.setKeyframe(ctrl + ".tx", t=2, v=1)',
+    ].join('\n') });
+    const inventory = JSON.parse(textOf(await callTool(ctx, 'maya_rig_scan', { roots: ['|rig'] })));
+    check('discovers the curve control', inventory.groups === 1 && inventory.page[0].candidates === 1);
+    const audit = JSON.parse(textOf(await callTool(ctx, 'maya_rig_scan', { op: 'audit', group: inventory.page[0].id })));
+    check('compact rig audit counts keyed channels', audit.channels === 1 && audit.poses === 1);
+    const inspected = JSON.parse(textOf(await callTool(ctx, 'maya_inspect', { node: 'body' })));
+    check('inspect reads cube topology', inspected.vertices === 8 && inspected.faces === 6);
+    await callTool(ctx, 'maya_session', {
+      code: 'for t,v in [(1,0),(5,4),(9,0)]: cmds.setKeyframe("head.tx",t=t,v=v,itt="linear",ott="linear")',
+    });
+    const range = { channels: ['head.tx'], start: 1, end: 9 };
+    const [loop] = JSON.parse(textOf(await callTool(ctx, 'maya_check_loop', range)));
+    check('distinguishes matching values from mismatched velocities', loop.closed && !loop.smooth);
+    const [motion] = JSON.parse(textOf(await callTool(ctx, 'maya_animation_summary', range)));
+    check('reports animation range', motion.high === 4 && motion.keys === 3);
+    await callTool(ctx, 'maya_session', { code: [
+      "tex = cmds.createNode('file', name='seqTest')",
+      "cmds.setAttr(tex + '.useFrameExtension', True)",
+      "cmds.setAttr(tex + '.frameOffset', 10)",
+      "for t, value in enumerate([1, 2, 3, 1, 1, 3], 101):",
+      "    cmds.setKeyframe(tex + '.frameExtension', t=t, v=value)",
+    ].join('\n') });
+    const seq = JSON.parse(textOf(await callTool(ctx, 'maya_sequence_audit', {
+      nodes: ['seqTest'], start: 101, end: 106, cycle: [11, 13],
+    })));
+    check('sequence audit distinguishes wraps, holds and skips with an offset',
+      seq.status === 'review' && seq.rows[0].wraps === 1 && seq.rows[0].holds === 1 &&
+      seq.rows[0].jumps === 1 && seq.rows[0].examples[1][0] === 106);
+    const large = await callTool(ctx, 'maya_session', { code: 'print("__END__" + "a"*300000 + "done")' });
+    check('large messages retain framing', textOf(large).includes('done'));
 
     const stopped = await callTool(ctx, 'maya_session', { action: 'stop' });
     check('session stops cleanly', textOf(stopped).includes('stopped'), textOf(stopped).split('\n')[0]);

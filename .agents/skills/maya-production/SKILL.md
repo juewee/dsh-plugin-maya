@@ -27,3 +27,9 @@ Use Maya's evaluated scene state to decide what to edit and whether the result i
 - For modeling and rigging, confirm transform versus shape, object versus world space, pivots, history, and intermediate shapes. Choose a growth axis from the geometry and its parent space. Verify rig or deformer connections through the scene's normal evaluation path.
 
 In scripts, use explicit target paths and returned names, handle empty Maya queries, and emit concise, inspectable results. Treat the set of objects discovered in a scene as input to the change, especially for anything that could modify a reference or many nodes.
+
+## Keep recurring tasks small
+
+- Start from the approved shot, its protected objects and the last delivery record. Track the source scene, resolved references, delivery range, loop check, cache sources, shot clip and reel independently. Recheck stale inputs. Never infer every item from a folder version.
+- Reuse the same session for related reads. Prefer `maya_scene_summary`, scoped tools and typed queries. Keep arrays and logs local. Return changed items, checked range, exceptions and output paths. Retrieve details only for the failing shot or time window.
+- For suspected holds or skips, read [Texture sequence checks](references/texture-sequences.md). For repeated delivery, read [Export and delivery](references/export-and-delivery.md).
